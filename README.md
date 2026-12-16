@@ -77,7 +77,7 @@ Or add manually to any MCP client config (`mcp_config.json` / `.claude.json` / `
 }
 ```
 
-## Example `blend` Call
+## Example `blend` Call (Local + External MCP Fused in Parallel)
 
 ```json
 {
@@ -85,6 +85,7 @@ Or add manually to any MCP client config (`mcp_config.json` / `.claude.json` / `
     { "id": "bug", "type": "search", "pattern": "verifySession" },
     { "id": "callers", "type": "references", "symbol": "verifySession" },
     { "id": "sig", "type": "outline", "file": "src/auth.ts" },
+    { "id": "issue", "type": "mcp", "server": "github", "tool": "get_issue", "args": { "number": 42 } },
     { "id": "check", "type": "exec", "command": "npm test" }
   ]
 }
