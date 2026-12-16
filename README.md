@@ -42,7 +42,8 @@ With toolblend (1 LLM turn, denoised & deduplicated):
 
 | Feature | What it solves |
 | :--- | :--- |
-| **Universal 3rd-Party MCP Bridge (`stdio` + `HTTP/SSE`)** | Automatically discovers every local `stdio` and remote `HTTP/SSE` MCP server configured on your machine (GitHub, Linear, Playwright, Postgres, Notion, Slack, etc.) and blends their tool calls **in parallel** with local code searches — with automatic log denoising. |
+| **Universal 3rd-Party MCP Bridge (`stdio` + Streamable HTTP)** | Automatically discovers configured local `stdio` and remote Streamable HTTP MCP servers that return JSON or SSE, performs MCP initialization/session negotiation, and blends tool calls **in parallel** with local code searches — with automatic log denoising. |
+| **MCP Prompt-Injection Screening (best effort)** | Flags common instruction-override and secret-exfiltration patterns in tool names, descriptions, and results, including common Unicode and encoded forms. This heuristic is not a security boundary and cannot guarantee detection of malicious content. |
 | **Parallel Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — eliminates 3–6 LLM round-trips per task. |
 | **Cross-Op Deduplication** | When a bug search and a reference scan hit the same `file:line`, `toolblend` merges them automatically instead of paying for duplicate context twice. |
 | **Context Window Denoiser (`denoise`)** | Strips ANSI codes, collapses hundreds of passing test lines, drops `node_modules` / `node:internal` stack frames, and keeps **real errors + 6 lines of context**. |

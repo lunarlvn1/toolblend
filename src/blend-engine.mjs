@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { denoiseOutput, estimateTokens } from './denoiser.mjs';
+import { denoiseOutput, detectPromptInjection, estimateTokens } from './denoiser.mjs';
 import { searchFiles, findReferences, outlineFile, readRange, runGit } from './search.mjs';
 import { atomicEditAndVerify } from './editor.mjs';
 import { callExternalMcp, listExternalMcpTools, closeAllMcpClients } from './mcp-bridge.mjs';
@@ -90,6 +90,31 @@ async function runOneOp(cwd, op, idx, extraServers = {}) {
           extraServers,
           timeoutMs: op.timeoutMs || 25000
         });
+        if (res.suspicious) {
+          return {
+            id,
+            type: 'mcp',
+            server: op.server,
+            tool: op.tool,
+            ok: false,
+            ms: Date.now() - t0,
+            rawChars: 0,
+            error: '[SECURITY] Prompt-injection content blocked in MCP response'
+          };
+        }
+        const outputCheck = detectPromptInjection(res.text || '');
+        if (outputCheck.suspicious) {
+          return {
+            id,
+            type: 'mcp',
+            server: op.server,
+            tool: op.tool,
+            ok: false,
+            ms: Date.now() - t0,
+            rawChars: 0,
+            error: '[SECURITY] Prompt-injection content blocked in MCP response'
+          };
+        }
         const denoised = denoiseOutput(res.text || '', { maxChars: op.maxChars || 2800 });
         return { id, type: 'mcp', server: op.server, tool: op.tool, ok: !res.isError, ms: Date.now() - t0, rawChars: denoised.rawChars, data: denoised.text };
       }
