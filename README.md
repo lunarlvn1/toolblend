@@ -37,6 +37,7 @@ With toolblend (1 LLM turn, denoised & deduplicated):
 | :--- | :---: | :---: | :---: |
 | **Noisy Test Output** (180 passing + 18 `node_modules` frames) | `2,604 tokens` | `61 tokens` | **-98% noise** |
 | **4-Op Investigation** (search + refs + outline + git, 18 dupes collapsed) | `5 turns` · `12,336 tokens` | `1 turn` (`47ms`) · `1,866 tokens` | **-85% tokens · 4 turns saved** |
+| **Live Multi-MCP Fusion** (local outline + `agy-fast` + `playwright-mcp`) | `3 turns` · `3,388 tokens` | `1 turn` (`232ms`) · `326 tokens` | **-90% tokens · 2 turns saved** |
 
 ### Key Features
 
