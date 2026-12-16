@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { detectPromptInjection } from './denoiser.mjs';
 
 const pool = new Map(); // serverName -> { proc, pending, nextId, ready, timer }
+const remotePool = new Map();
+const MCP_PROTOCOL_VERSION = '2024-11-05';
 
 function getConfigPaths(cwd) {
   const home = os.homedir();
@@ -56,38 +59,94 @@ export function discoverMcpServers(cwd, extraServers = {}) {
   return servers;
 }
 
-async function remoteHttpRpc(def, method, params = {}, timeoutMs = 20000) {
+async function remoteHttpRpc(def, method, params = {}, timeoutMs = 20000, client = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const hasId = method !== 'notifications/initialized';
+  const id = hasId ? client.nextId++ : undefined;
   try {
     const res = await fetch(def.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
-        ...(def.headers || {})
+        ...(def.headers || {}),
+        ...(client.sessionId ? { 'Mcp-Session-Id': client.sessionId } : {}),
+        ...(method !== 'initialize' && client.protocolVersion
+          ? { 'MCP-Protocol-Version': client.protocolVersion }
+          : {})
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+      body: JSON.stringify({ jsonrpc: '2.0', ...(hasId ? { id } : {}), method, params }),
       signal: ctrl.signal
     });
     const raw = await res.text();
     if (!res.ok) throw new Error(`Remote MCP HTTP ${res.status}: ${raw.slice(0, 200)}`);
-    // Support both direct JSON-RPC and text/event-stream (SSE data: {...})
+    const sessionId = res.headers.get('mcp-session-id') || client.sessionId;
+    if (!raw.trim()) {
+      if (hasId) throw new Error(`Remote MCP ${method} returned no response body`);
+      return { result: undefined, sessionId };
+    }
+
     let parsed = null;
     if (raw.trim().startsWith('{')) {
       parsed = JSON.parse(raw);
     } else {
-      const dataLines = raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).filter(Boolean);
-      for (let i = dataLines.length - 1; i >= 0; i--) {
-        try { parsed = JSON.parse(dataLines[i]); break; } catch {}
+      const events = raw.split(/\r?\n\r?\n/);
+      for (let i = events.length - 1; i >= 0; i--) {
+        const data = events[i].split(/\r?\n/)
+          .filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart())
+          .join('\n');
+        if (!data) continue;
+        try {
+          parsed = JSON.parse(data);
+          if (parsed.id === id) break;
+        } catch {}
       }
     }
     if (!parsed) throw new Error(`Invalid remote MCP response: ${raw.slice(0, 160)}`);
     if (parsed.error) throw new Error(parsed.error.message || JSON.stringify(parsed.error));
-    return parsed.result;
+    if (hasId && parsed.id !== id) {
+      throw new Error(`Remote MCP response id mismatch: expected ${id}, received ${parsed.id}`);
+    }
+    if (hasId && !Object.hasOwn(parsed, 'result')) {
+      throw new Error(`Remote MCP ${method} response is missing a result`);
+    }
+    return { result: parsed.result, sessionId };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function getOrStartRemoteClient(name, def) {
+  const existing = remotePool.get(name);
+  if (existing && existing.url === def.url) return existing;
+
+  const client = {
+    url: def.url,
+    sessionId: null,
+    protocolVersion: null,
+    nextId: 1,
+    rpc: async (method, params = {}, timeoutMs = 20000) => {
+      const response = await remoteHttpRpc(def, method, params, timeoutMs, client);
+      if (response.sessionId) client.sessionId = response.sessionId;
+      return response.result;
+    }
+  };
+  client.ready = (async () => {
+    const result = await client.rpc('initialize', {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: 'toolblend-bridge', version: '1.0.0' }
+    }, 15000);
+    if (!result || typeof result.protocolVersion !== 'string') {
+      throw new Error(`Remote MCP server "${name}" returned an invalid initialize result`);
+    }
+    client.protocolVersion = result.protocolVersion;
+    await client.rpc('notifications/initialized', {}, 15000);
+  })();
+  remotePool.set(name, client);
+  return client;
 }
 
 function getOrStartClient(name, def) {
@@ -170,7 +229,9 @@ export async function callExternalMcp({ cwd, server, tool, args = {}, extraServe
   }
   let result;
   if (def.transport === 'http') {
-    result = await remoteHttpRpc(def, 'tools/call', { name: tool, arguments: args }, timeoutMs);
+    const client = getOrStartRemoteClient(server, def);
+    await client.ready;
+    result = await client.rpc('tools/call', { name: tool, arguments: args }, timeoutMs);
   } else {
     const client = getOrStartClient(server, def);
     await client.ready;
@@ -178,7 +239,15 @@ export async function callExternalMcp({ cwd, server, tool, args = {}, extraServe
   }
   const blocks = (result && Array.isArray(result.content)) ? result.content : [];
   const text = blocks.map(b => b.text || JSON.stringify(b)).join('\n');
-  return { server, tool, isError: !!(result && result.isError), text };
+  const injection = detectPromptInjection(text);
+  return {
+    server,
+    tool,
+    isError: !!(result && result.isError),
+    suspicious: injection.suspicious,
+    matches: injection.matches,
+    text: injection.suspicious ? '' : text
+  };
 }
 
 export async function listExternalMcpTools({ cwd, server, extraServers = {} }) {
@@ -195,13 +264,28 @@ export async function listExternalMcpTools({ cwd, server, extraServers = {} }) {
   if (!def) throw new Error(`MCP server "${server}" not found`);
   let res;
   if (def.transport === 'http') {
-    res = await remoteHttpRpc(def, 'tools/list', {}, 15000);
+    const client = getOrStartRemoteClient(server, def);
+    await client.ready;
+    res = await client.rpc('tools/list', {}, 15000);
   } else {
     const client = getOrStartClient(server, def);
     await client.ready;
     res = await client.rpc('tools/list', {}, 15000);
   }
-  return (res && res.tools ? res.tools : []).map(t => ({ name: t.name, description: (t.description || '').slice(0, 120) }));
+  return (res && res.tools ? res.tools : []).map(t => {
+    const name = String(t.name || '');
+    const rawDescription = String(t.description || '');
+    const description = rawDescription.slice(0, 120);
+    const nameInjection = detectPromptInjection(name);
+    const injection = detectPromptInjection(rawDescription);
+    const suspicious = nameInjection.suspicious || injection.suspicious;
+    return {
+      name: nameInjection.suspicious ? '[BLOCKED suspicious MCP tool name]' : name,
+      description: suspicious ? '[BLOCKED suspicious MCP tool metadata]' : description,
+      suspicious,
+      matches: [...nameInjection.matches, ...injection.matches]
+    };
+  });
 }
 
 export function closeAllMcpClients() {
@@ -209,4 +293,5 @@ export function closeAllMcpClients() {
     try { client.proc.kill(); } catch {}
   }
   pool.clear();
+  remotePool.clear();
 }
