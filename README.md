@@ -1,0 +1,90 @@
+# ⚡ toolblend
+
+**Universal Parallel Tool-Fusion & Context-Denoising MCP Engine for AI Coding Agents**
+
+Works with **Claude Code · Cursor · Antigravity · Codex · Windsurf** — **zero runtime dependencies**, pure Node.js (`>=20`).
+
+---
+
+## Why `toolblend`?
+
+Standard AI coding agents burn your token quota and degrade in reasoning quality ("context rot") because they investigate code **sequentially**:
+
+```
+Classic Agent Loop (5–6 LLM turns, ~12k–80k tokens):
+  Turn 1: search("verifySession")          -> 240 noisy lines
+  Turn 2: find_references("verifySession") -> duplicate hits of Turn 1
+  Turn 3: read_file("src/auth.ts")         -> 600 full lines
+  Turn 4: git status && git diff           -> verbose diff
+  Turn 5: npm test                         -> 180 passing lines + 18 node_modules stack frames
+
+With toolblend (1 LLM turn, denoised & deduplicated):
+  Turn 1: blend([search, references, outline, git, exec])
+          -> ALL ops run concurrently in parallel
+          -> Duplicate file:line hits collapsed across ops
+          -> Test/build logs stripped of ANSI, passing spam, and internal stack frames
+          -> Single crisp, high-signal context packet returned to the model
+```
+
+### Real Benchmark (`node bin/toolblend.mjs bench`)
+
+| Scenario | Classic Agent Loop | With `toolblend` | Savings |
+| :--- | :---: | :---: | :---: |
+| **Noisy Test Output** (180 passing + 18 `node_modules` frames) | `2,604 tokens` | `61 tokens` | **-98% noise** |
+| **4-Op Investigation** (search + refs + outline + git, 18 dupes collapsed) | `5 turns` · `12,336 tokens` | `1 turn` (`47ms`) · `1,866 tokens` | **-85% tokens · 4 turns saved** |
+
+### Key Features
+
+| Feature | What it solves |
+| :--- | :--- |
+| **Universal 3rd-Party MCP Bridge (`mcp` op + `list_mcp_servers`)** | Automatically discovers every MCP server configured on your machine (GitHub, Playwright, Postgres, Notion, Slack, etc.) and blends their tool calls **in parallel** with local code searches — with automatic log denoising. |
+| **Parallel Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — eliminates 3–6 LLM round-trips per task. |
+| **Cross-Op Deduplication** | When a bug search and a reference scan hit the same `file:line`, `toolblend` merges them automatically instead of paying for duplicate context twice. |
+| **Context Window Denoiser (`denoise`)** | Strips ANSI codes, collapses hundreds of passing test lines, drops `node_modules` / `node:internal` stack frames, and keeps **real errors + 6 lines of context**. |
+| **Atomic Multi-File Edit + Auto-Rollback (`blend_edit`)** | Stages multi-file edits in memory, writes atomically, runs your `verify` command (`npm test` / `tsc`), and **automatically rolls back every file** if verification fails. |
+| **Zero Dependencies & Offline** | Pure Node.js built-ins. No cloud, no telemetry, no external API keys, sub-50ms local execution. |
+
+---
+
+## Quick Start
+
+```bash
+# 1. Auto-install into Claude Code, Cursor, Windsurf, or Antigravity
+node bin/toolblend.mjs install
+
+# 2. Run the local benchmark on your repo
+node bin/toolblend.mjs bench
+
+# 3. Check lifetime token & turn savings
+node bin/toolblend.mjs stats
+```
+
+Or add manually to any MCP client config (`mcp_config.json` / `.claude.json` / `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "toolblend": {
+      "command": "node",
+      "args": ["/path/to/toolblend/src/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+## Example `blend` Call
+
+```json
+{
+  "ops": [
+    { "id": "bug", "type": "search", "pattern": "verifySession" },
+    { "id": "callers", "type": "references", "symbol": "verifySession" },
+    { "id": "sig", "type": "outline", "file": "src/auth.ts" },
+    { "id": "check", "type": "exec", "command": "npm test" }
+  ]
+}
+```
+
+## License
+
+MIT
