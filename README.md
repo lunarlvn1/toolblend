@@ -1,8 +1,13 @@
 # ⚡ toolblend
 
+[![CI](https://github.com/lunarlvn1/toolblend/actions/workflows/ci.yml/badge.svg)](https://github.com/lunarlvn1/toolblend/actions/workflows/ci.yml)
+[![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-30D158?style=flat-square)](https://nodejs.org)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-64D2FF?style=flat-square)](#)
+[![License: MIT](https://img.shields.io/badge/license-MIT-white?style=flat-square)](LICENSE)
+
 **Universal Parallel Tool-Fusion & Context-Denoising MCP Engine for AI Coding Agents**
 
-Works with **Claude Code · Cursor · Antigravity · Codex · Windsurf** — **zero runtime dependencies**, pure Node.js (`>=20`).
+Works with **Claude Code · Cursor · Antigravity · Codex · Windsurf** — supports both **local stdio** and **remote HTTP/SSE** MCP servers with **zero runtime dependencies**.
 
 ---
 
@@ -37,7 +42,7 @@ With toolblend (1 LLM turn, denoised & deduplicated):
 
 | Feature | What it solves |
 | :--- | :--- |
-| **Universal 3rd-Party MCP Bridge (`mcp` op + `list_mcp_servers`)** | Automatically discovers every MCP server configured on your machine (GitHub, Playwright, Postgres, Notion, Slack, etc.) and blends their tool calls **in parallel** with local code searches — with automatic log denoising. |
+| **Universal 3rd-Party MCP Bridge (`stdio` + `HTTP/SSE`)** | Automatically discovers every local `stdio` and remote `HTTP/SSE` MCP server configured on your machine (GitHub, Linear, Playwright, Postgres, Notion, Slack, etc.) and blends their tool calls **in parallel** with local code searches — with automatic log denoising. |
 | **Parallel Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — eliminates 3–6 LLM round-trips per task. |
 | **Cross-Op Deduplication** | When a bug search and a reference scan hit the same `file:line`, `toolblend` merges them automatically instead of paying for duplicate context twice. |
 | **Context Window Denoiser (`denoise`)** | Strips ANSI codes, collapses hundreds of passing test lines, drops `node_modules` / `node:internal` stack frames, and keeps **real errors + 6 lines of context**. |

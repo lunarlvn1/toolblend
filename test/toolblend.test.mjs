@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -161,5 +162,40 @@ rl.on('line', l => {
   } finally {
     closeAllMcpClients();
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('remote HTTP/SSE MCP bridge blends remote MCP tools in parallel with local ops', async () => {
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+      const msg = JSON.parse(body || '{}');
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      const payload = {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: { content: [{ type: 'text', text: 'Remote SSE MCP ok for ' + (msg.params?.arguments?.id || '') }] }
+      };
+      res.end('event: message\ndata: ' + JSON.stringify(payload) + '\n\n');
+    });
+  });
+
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  try {
+    const res = await runBlend({
+      cwd: ROOT,
+      mcpServers: { 'remote-linear': { url: `http://127.0.0.1:${port}/mcp` } },
+      ops: [
+        { id: 'sig', type: 'outline', file: 'src/mcp-bridge.mjs' },
+        { id: 'ticket', type: 'mcp', server: 'remote-linear', tool: 'get_ticket', args: { id: 'ENG-99' } }
+      ]
+    });
+    assert.equal(res.ok, true);
+    assert.ok(res.text.includes('mcp:remote-linear.get_ticket OK'));
+    assert.ok(res.text.includes('Remote SSE MCP ok for ENG-99'));
+  } finally {
+    srv.close();
   }
 });

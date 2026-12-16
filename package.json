@@ -1,6 +1,6 @@
 {
   "name": "toolblend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Universal Parallel Tool-Fusion & Context-Denoising MCP Engine for AI Coding Agents (Claude Code, Cursor, Antigravity, Codex, Windsurf)",
   "type": "module",
   "license": "MIT",

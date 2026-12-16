@@ -28,9 +28,17 @@ export function discoverMcpServers(cwd, extraServers = {}) {
         if (name === 'toolblend') continue; // prevent recursion
         if (def && typeof def.command === 'string') {
           servers[name] = {
+            transport: 'stdio',
             command: def.command,
             args: Array.isArray(def.args) ? def.args : [],
             env: def.env || {},
+            source: cfgPath
+          };
+        } else if (def && (typeof def.url === 'string' || typeof def.serverUrl === 'string')) {
+          servers[name] = {
+            transport: 'http',
+            url: def.url || def.serverUrl,
+            headers: def.headers || {},
             source: cfgPath
           };
         }
@@ -38,11 +46,48 @@ export function discoverMcpServers(cwd, extraServers = {}) {
     } catch {}
   }
   for (const [name, def] of Object.entries(extraServers || {})) {
-    if (name !== 'toolblend' && def && typeof def.command === 'string') {
-      servers[name] = { command: def.command, args: def.args || [], env: def.env || {}, source: 'inline' };
+    if (name === 'toolblend' || !def) continue;
+    if (typeof def.command === 'string') {
+      servers[name] = { transport: 'stdio', command: def.command, args: def.args || [], env: def.env || {}, source: 'inline' };
+    } else if (typeof def.url === 'string' || typeof def.serverUrl === 'string') {
+      servers[name] = { transport: 'http', url: def.url || def.serverUrl, headers: def.headers || {}, source: 'inline' };
     }
   }
   return servers;
+}
+
+async function remoteHttpRpc(def, method, params = {}, timeoutMs = 20000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(def.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream',
+        ...(def.headers || {})
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+      signal: ctrl.signal
+    });
+    const raw = await res.text();
+    if (!res.ok) throw new Error(`Remote MCP HTTP ${res.status}: ${raw.slice(0, 200)}`);
+    // Support both direct JSON-RPC and text/event-stream (SSE data: {...})
+    let parsed = null;
+    if (raw.trim().startsWith('{')) {
+      parsed = JSON.parse(raw);
+    } else {
+      const dataLines = raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).filter(Boolean);
+      for (let i = dataLines.length - 1; i >= 0; i--) {
+        try { parsed = JSON.parse(dataLines[i]); break; } catch {}
+      }
+    }
+    if (!parsed) throw new Error(`Invalid remote MCP response: ${raw.slice(0, 160)}`);
+    if (parsed.error) throw new Error(parsed.error.message || JSON.stringify(parsed.error));
+    return parsed.result;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function getOrStartClient(name, def) {
@@ -123,9 +168,14 @@ export async function callExternalMcp({ cwd, server, tool, args = {}, extraServe
     const avail = Object.keys(servers);
     throw new Error(`MCP server "${server}" not found. Available: ${avail.length ? avail.join(', ') : '(none)'}`);
   }
-  const client = getOrStartClient(server, def);
-  await client.ready;
-  const result = await client.rpc('tools/call', { name: tool, arguments: args }, timeoutMs);
+  let result;
+  if (def.transport === 'http') {
+    result = await remoteHttpRpc(def, 'tools/call', { name: tool, arguments: args }, timeoutMs);
+  } else {
+    const client = getOrStartClient(server, def);
+    await client.ready;
+    result = await client.rpc('tools/call', { name: tool, arguments: args }, timeoutMs);
+  }
   const blocks = (result && Array.isArray(result.content)) ? result.content : [];
   const text = blocks.map(b => b.text || JSON.stringify(b)).join('\n');
   return { server, tool, isError: !!(result && result.isError), text };
@@ -134,13 +184,23 @@ export async function callExternalMcp({ cwd, server, tool, args = {}, extraServe
 export async function listExternalMcpTools({ cwd, server, extraServers = {} }) {
   const servers = discoverMcpServers(cwd, extraServers);
   if (!server) {
-    return Object.entries(servers).map(([name, d]) => ({ name, command: d.command, source: d.source }));
+    return Object.entries(servers).map(([name, d]) => ({
+      name,
+      transport: d.transport,
+      target: d.transport === 'http' ? d.url : d.command,
+      source: d.source
+    }));
   }
   const def = servers[server];
   if (!def) throw new Error(`MCP server "${server}" not found`);
-  const client = getOrStartClient(server, def);
-  await client.ready;
-  const res = await client.rpc('tools/list', {}, 15000);
+  let res;
+  if (def.transport === 'http') {
+    res = await remoteHttpRpc(def, 'tools/list', {}, 15000);
+  } else {
+    const client = getOrStartClient(server, def);
+    await client.ready;
+    res = await client.rpc('tools/list', {}, 15000);
+  }
   return (res && res.tools ? res.tools : []).map(t => ({ name: t.name, description: (t.description || '').slice(0, 120) }));
 }
 
