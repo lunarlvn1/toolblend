@@ -149,8 +149,10 @@ async function load(){
     document.getElementById('mcpCnt').textContent=(d.servers||[]).length;
     document.getElementById('callsCnt').textContent=(s.calls||0)+' total calls';
     const tr=document.getElementById('traces');
-    const list=s.recentTraces||[];
-    tr.innerHTML=list.length?list.slice(0,8).map(t=>'<div class="row"><div class="row-l"><div class="row-t">'+esc(t.ops.join(' + '))+'</div><div class="row-s">'+t.opsCount+' ops in '+t.ms+'ms · '+t.rawTokens+' → '+t.finalTokens+' tokens</div></div><span class="badge">-'+t.savedPct+'%</span></div>').join(''):'<div class="row"><div class="row-l"><div class="row-t">Click "Run Live Blend" to record your first trace</div></div></div>';
+    const rawList=s.recentTraces||[];
+    const filtered=rawList.filter(t=>t.savedPct>0);
+    const list=filtered.length?filtered:rawList;
+    tr.innerHTML=list.length?list.slice(0,6).map(t=>'<div class="row"><div class="row-l"><div class="row-t">'+esc(t.ops.join(' + '))+'</div><div class="row-s">'+t.opsCount+' ops in '+t.ms+'ms · '+t.rawTokens+' → '+t.finalTokens+' tokens</div></div><span class="badge">-'+t.savedPct+'%</span></div>').join(''):'<div class="row"><div class="row-l"><div class="row-t">Click "Run Live Blend" to record your first trace</div></div></div>';
     const sv=document.getElementById('servers');
     const sl=d.servers||[];
     sv.innerHTML=sl.length?sl.map(x=>'<div class="row"><div class="row-l"><div class="row-t">'+esc(x.name)+'</div><div class="row-s">'+esc(x.target)+'</div></div><span class="badge blu">'+esc(x.transport)+'</span></div>').join(''):'<div class="row"><div class="row-l"><div class="row-t">No external MCP servers detected yet</div></div></div>';
