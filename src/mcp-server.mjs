@@ -23,6 +23,7 @@ const TOOLS = [
             type: 'object',
             properties: {
               id: { type: 'string' },
+              dependsOn: { type: 'array', items: { type: 'string' }, description: 'Optional op IDs that must complete before this op runs (DAG wave execution).' },
               type: { type: 'string', enum: ['search', 'references', 'outline', 'read', 'git', 'exec', 'mcp'] },
               pattern: { type: 'string', description: 'For search: text or regex pattern.' },
               regex: { type: 'boolean' },

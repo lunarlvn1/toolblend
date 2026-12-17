@@ -14,12 +14,43 @@ const cmd = process.argv[2] || 'help';
 
 function detectConfigs() {
   const home = os.homedir();
+  const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  const isWin = process.platform === 'win32';
+  const isMac = process.platform === 'darwin';
+  const vscodeUser = isWin
+    ? path.join(appData, 'Code', 'User')
+    : isMac
+      ? path.join(home, 'Library', 'Application Support', 'Code', 'User')
+      : path.join(home, '.config', 'Code', 'User');
+
   return [
     { name: 'Claude Code', file: path.join(home, '.claude.json'), key: 'mcpServers' },
     { name: 'Cursor', file: path.join(home, '.cursor', 'mcp.json'), key: 'mcpServers' },
     { name: 'Windsurf', file: path.join(home, '.codeium', 'windsurf', 'mcp_config.json'), key: 'mcpServers' },
-    { name: 'Antigravity', file: path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), key: 'mcpServers' }
+    { name: 'Antigravity', file: path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), key: 'mcpServers' },
+    { name: 'Gemini CLI', file: path.join(home, '.gemini', 'settings.json'), key: 'mcpServers' },
+    { name: 'OpenAI Codex', file: path.join(home, '.codex', 'mcp.json'), key: 'mcpServers' },
+    { name: 'VS Code Copilot', file: path.join(vscodeUser, 'mcp.json'), key: 'servers' },
+    { name: 'Cline', file: path.join(vscodeUser, 'globalStorage', 'saoudrizwan.claude-dev', 'settings', 'cline_mcp_settings.json'), key: 'mcpServers' }
   ];
+}
+
+function uninstallAll() {
+  const configs = detectConfigs();
+  let removed = 0;
+  for (const cfg of configs) {
+    if (!fs.existsSync(cfg.file)) continue;
+    try {
+      const data = JSON.parse(fs.readFileSync(cfg.file, 'utf8'));
+      if (data[cfg.key] && data[cfg.key].toolblend) {
+        delete data[cfg.key].toolblend;
+        fs.writeFileSync(cfg.file, JSON.stringify(data, null, 2));
+        console.log(`  [-] Removed from ${cfg.name} (${cfg.file})`);
+        removed++;
+      }
+    } catch {}
+  }
+  console.log(removed ? `\nRemoved toolblend from ${removed} agent config(s).` : 'toolblend was not installed in any detected config.');
 }
 
 function installAll() {
@@ -112,14 +143,16 @@ function doctor() {
 }
 
 if (cmd === 'install') installAll();
+else if (cmd === 'uninstall') uninstallAll();
 else if (cmd === 'bench') await runBench();
 else if (cmd === 'stats') showStats();
 else if (cmd === 'doctor') doctor();
 else {
-  console.log(`toolblend — Universal Parallel Tool-Fusion & Context-Denoising MCP Engine
+  console.log(`toolblend v1.2.0 — Universal Parallel Tool-Fusion & Context-Denoising MCP Engine
 
 Usage:
-  toolblend install       Auto-configure MCP for Claude Code, Cursor, Windsurf, Antigravity
+  toolblend install       Auto-configure MCP (Claude Code, Cursor, Windsurf, Antigravity, Gemini CLI, Codex, VS Code, Cline)
+  toolblend uninstall     Cleanly remove toolblend from all detected agent configs
   toolblend bench [dir]   Run real token-reduction & parallel fusion benchmark
   toolblend stats         Show cumulative tokens & LLM turns saved
   toolblend doctor        Verify environment & MCP server health

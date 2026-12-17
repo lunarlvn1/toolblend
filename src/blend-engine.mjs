@@ -134,8 +134,27 @@ export async function runBlend({ cwd = process.cwd(), ops = [], maxChars = 7500,
   const tStart = Date.now();
   const resolvedCwd = path.resolve(cwd);
 
-  // Execute ALL operations concurrently (local + external MCP tools fused together!)
-  const results = await Promise.all(ops.map((op, i) => runOneOp(resolvedCwd, op, i, mcpServers)));
+  // Execute ops in topological DAG waves: independent ops run in parallel; ops with `dependsOn` wait for their wave
+  const resultsById = new Map();
+  const results = new Array(ops.length);
+  const remaining = ops.map((op, idx) => ({ op, idx, id: op.id || `${op.type}_${idx + 1}` }));
+
+  while (remaining.length > 0) {
+    const readyBatch = remaining.filter(item => {
+      const deps = Array.isArray(item.op.dependsOn) ? item.op.dependsOn : [];
+      return deps.every(d => resultsById.has(d));
+    });
+    const wave = readyBatch.length > 0 ? readyBatch : [remaining[0]]; // break cyclic deps safely
+    const waveIds = new Set(wave.map(w => w.idx));
+    for (let i = remaining.length - 1; i >= 0; i--) {
+      if (waveIds.has(remaining[i].idx)) remaining.splice(i, 1);
+    }
+    const waveResults = await Promise.all(wave.map(w => runOneOp(resolvedCwd, w.op, w.idx, mcpServers)));
+    wave.forEach((w, i) => {
+      results[w.idx] = waveResults[i];
+      resultsById.set(w.id, waveResults[i]);
+    });
+  }
 
   // Cross-op deduplication of file:line references
   const seenLocations = new Set();

@@ -11,7 +11,7 @@
 
 **Universal Parallel Tool-Fusion & Context-Denoising MCP Engine for AI Coding Agents**
 
-Works with **Claude Code · Cursor · Antigravity · Codex · Windsurf** — supports both **local stdio** and **remote HTTP/SSE** MCP servers with **zero runtime dependencies**.
+Works with **Claude Code · Cursor · Antigravity · Codex · Windsurf · Gemini CLI · VS Code Copilot · Cline** (Windows, macOS & Linux) — supports both **local stdio** and **remote HTTP/SSE** MCP servers with **zero runtime dependencies**.
 
 ---
 
@@ -49,7 +49,7 @@ With toolblend (1 LLM turn, denoised & deduplicated):
 | :--- | :--- |
 | **Universal 3rd-Party MCP Bridge (`stdio` + Streamable HTTP)** | Automatically discovers configured local `stdio` and remote Streamable HTTP MCP servers that return JSON or SSE, performs MCP initialization/session negotiation, and blends tool calls **in parallel** with local code searches — with automatic log denoising. |
 | **MCP Prompt-Injection Screening (best effort)** | Flags common instruction-override and secret-exfiltration patterns in tool names, descriptions, and results, including common Unicode and encoded forms. This heuristic is not a security boundary and cannot guarantee detection of malicious content. |
-| **Parallel Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — eliminates 3–6 LLM round-trips per task. |
+| **Parallel & DAG Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — plus optional `dependsOn` waves for chained pipelines without extra LLM turns. |
 | **Cross-Op Deduplication** | When a bug search and a reference scan hit the same `file:line`, `toolblend` merges them automatically instead of paying for duplicate context twice. |
 | **Context Window Denoiser (`denoise`)** | Strips ANSI codes, collapses hundreds of passing test lines, drops `node_modules` / `node:internal` stack frames, and keeps **real errors + 6 lines of context**. |
 | **Atomic Multi-File Edit + Auto-Rollback (`blend_edit`)** | Stages multi-file edits in memory, writes atomically, runs your `verify` command (`npm test` / `tsc`), and **automatically rolls back every file** if verification fails. |

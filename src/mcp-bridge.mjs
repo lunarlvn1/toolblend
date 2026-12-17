@@ -11,12 +11,23 @@ const MCP_PROTOCOL_VERSION = '2024-11-05';
 
 function getConfigPaths(cwd) {
   const home = os.homedir();
+  const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  const vscodeUser = process.platform === 'win32'
+    ? path.join(appData, 'Code', 'User')
+    : process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Application Support', 'Code', 'User')
+      : path.join(home, '.config', 'Code', 'User');
   return [
     path.join(cwd || process.cwd(), '.mcp.json'),
+    path.join(cwd || process.cwd(), '.vscode', 'mcp.json'),
     path.join(home, '.claude.json'),
     path.join(home, '.cursor', 'mcp.json'),
     path.join(home, '.codeium', 'windsurf', 'mcp_config.json'),
-    path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json')
+    path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'),
+    path.join(home, '.gemini', 'settings.json'),
+    path.join(home, '.codex', 'mcp.json'),
+    path.join(vscodeUser, 'mcp.json'),
+    path.join(vscodeUser, 'globalStorage', 'saoudrizwan.claude-dev', 'settings', 'cline_mcp_settings.json')
   ];
 }
 

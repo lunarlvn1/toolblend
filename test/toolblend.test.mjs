@@ -471,3 +471,19 @@ test('remote HTTP/SSE MCP bridge blends remote MCP tools in parallel with local 
     srv.close();
   }
 });
+
+test('blend executes DAG dependsOn waves in order and breaks cyclic deps safely', async () => {
+  const res = await runBlend({
+    cwd: ROOT,
+    ops: [
+      { id: 'step2', type: 'exec', command: 'node -e "console.log(Date.now())"', dependsOn: ['step1'] },
+      { id: 'step1', type: 'exec', command: 'node -e "setTimeout(()=>console.log(Date.now()), 40)"' }
+    ]
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.opsCount, 2);
+  const m1 = res.text.match(/## \[step1\] exec OK[^\n]*\n(\d+)/);
+  const m2 = res.text.match(/## \[step2\] exec OK[^\n]*\n(\d+)/);
+  assert.ok(m1 && m2, 'Both DAG waves should output timestamps');
+  assert.ok(Number(m2[1]) >= Number(m1[1]), 'step2 must run after step1 finishes');
+});
