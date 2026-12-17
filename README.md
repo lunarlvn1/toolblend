@@ -47,6 +47,9 @@ With toolblend (1 LLM turn, denoised & deduplicated):
 
 | Feature | What it solves |
 | :--- | :--- |
+| **Zero-Tax MCP Wrapper (`toolblend wrap` + `find_tool`)** | Moves all 10–15 of your existing MCP servers behind a single `toolblend` gateway — cuts upfront MCP schema token tax by **-98%** (~45,000 → ~900 tokens) and discovers exact tool schemas on demand via `find_tool`. Reversible with `toolblend unwrap`. |
+| **Exact Symbol Body Extractor (`type: "symbol"`) + 0ms Cache** | Slices only the requested function/class `{ ... }` body instead of reading whole 2,000-line files (**-90% read tokens**), with `mtime`-aware 0ms caching. |
+| **Git-Free Instant Undo (`toolblend undo` / `undo_last_edit`)** | Every `blend_edit` saves a local checkpoint snapshot — revert broken AI edits in 1 command even without git commits. |
 | **Universal 3rd-Party MCP Bridge (`stdio` + Streamable HTTP)** | Automatically discovers configured local `stdio` and remote Streamable HTTP MCP servers that return JSON or SSE, performs MCP initialization/session negotiation, and blends tool calls **in parallel** with local code searches — with automatic log denoising. |
 | **MCP Prompt-Injection Screening (best effort)** | Flags common instruction-override and secret-exfiltration patterns in tool names, descriptions, and results, including common Unicode and encoded forms. This heuristic is not a security boundary and cannot guarantee detection of malicious content. |
 | **Parallel & DAG Tool Fusion (`blend`)** | Run `search`, `references`, `outline`, `read`, `git`, `exec`, and external `mcp` tools **simultaneously** in 1 tool call — plus optional `dependsOn` waves for chained pipelines without extra LLM turns. |

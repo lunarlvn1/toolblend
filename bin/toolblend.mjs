@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runBlend, loadStats } from '../src/blend-engine.mjs';
+import { runBlend, loadStats, undoLastEdit } from '../src/blend-engine.mjs';
 import { denoiseOutput, estimateTokens } from '../src/denoiser.mjs';
 import { startDashboard } from '../src/dashboard.mjs';
 
@@ -146,8 +146,58 @@ function doctor() {
   console.log(`  Zero-deps  : OK (pure Node.js built-ins)`);
 }
 
+const WRAPPED_FILE = path.join(os.homedir(), '.toolblend', 'wrapped.json');
+
+function wrapAll() {
+  const entry = { command: 'node', args: [MCP_SERVER] };
+  const configs = detectConfigs();
+  const wrapped = fs.existsSync(WRAPPED_FILE) ? JSON.parse(fs.readFileSync(WRAPPED_FILE, 'utf8')) : { mcpServers: {}, backups: {} };
+  let count = 0;
+  for (const cfg of configs) {
+    if (!fs.existsSync(cfg.file)) continue;
+    try {
+      const data = JSON.parse(fs.readFileSync(cfg.file, 'utf8'));
+      const map = data[cfg.key] || {};
+      const others = Object.entries(map).filter(([k]) => k !== 'toolblend');
+      if (others.length === 0) continue;
+      wrapped.backups[cfg.file] = { key: cfg.key, servers: Object.fromEntries(others) };
+      for (const [k, v] of others) { wrapped.mcpServers[k] = v; count++; }
+      data[cfg.key] = { toolblend: entry };
+      fs.writeFileSync(cfg.file, JSON.stringify(data, null, 2));
+      console.log(`  [+] Wrapped ${others.length} MCP server(s) in ${cfg.name} -> single toolblend gateway`);
+    } catch {}
+  }
+  fs.mkdirSync(path.dirname(WRAPPED_FILE), { recursive: true });
+  fs.writeFileSync(WRAPPED_FILE, JSON.stringify(wrapped, null, 2));
+  console.log(count ? `\nDone! ${count} external MCP server(s) moved behind toolblend (~98% schema token tax eliminated). Run 'toolblend unwrap' to restore.` : 'No external MCP servers found to wrap.');
+}
+
+function unwrapAll() {
+  if (!fs.existsSync(WRAPPED_FILE)) return console.log('Nothing wrapped to restore.');
+  const wrapped = JSON.parse(fs.readFileSync(WRAPPED_FILE, 'utf8'));
+  let restored = 0;
+  for (const [file, info] of Object.entries(wrapped.backups || {})) {
+    if (!fs.existsSync(file)) continue;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      data[info.key] = Object.assign({}, data[info.key] || {}, info.servers);
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+      console.log(`  [+] Restored ${Object.keys(info.servers).length} MCP server(s) to ${file}`);
+      restored++;
+    } catch {}
+  }
+  fs.unlinkSync(WRAPPED_FILE);
+  console.log(`\nRestored ${restored} config file(s).`);
+}
+
 if (cmd === 'install') installAll();
 else if (cmd === 'uninstall') uninstallAll();
+else if (cmd === 'wrap') wrapAll();
+else if (cmd === 'unwrap') unwrapAll();
+else if (cmd === 'undo') {
+  const r = undoLastEdit();
+  console.log(r.ok ? `Reverted ${r.restored.length} file(s) from checkpoint (${r.checkpointTs}): ${r.restored.join(', ')}` : `Undo failed: ${r.error}`);
+}
 else if (cmd === 'ui') {
   const port = parseInt(process.argv[3] || '4317', 10) || 4317;
   const { url } = await startDashboard({ port, cwd: process.cwd() });

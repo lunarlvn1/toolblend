@@ -1,10 +1,33 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { denoiseOutput } from './denoiser.mjs';
 
 const execAsync = promisify(exec);
+const CHECKPOINT_DIR = path.join(os.homedir(), '.toolblend', 'checkpoints');
+const LAST_CHECKPOINT = path.join(CHECKPOINT_DIR, 'last.json');
+
+export function undoLastEdit() {
+  if (!fs.existsSync(LAST_CHECKPOINT)) {
+    return { ok: false, error: 'No checkpoint found to undo' };
+  }
+  const snap = JSON.parse(fs.readFileSync(LAST_CHECKPOINT, 'utf8'));
+  const restored = [];
+  for (const item of (snap.files || [])) {
+    try {
+      if (item.existed) {
+        fs.mkdirSync(path.dirname(item.full), { recursive: true });
+        fs.writeFileSync(item.full, item.content, 'utf8');
+      } else if (fs.existsSync(item.full)) {
+        fs.unlinkSync(item.full);
+      }
+      restored.push(item.rel || item.full);
+    } catch {}
+  }
+  return { ok: true, restored, checkpointTs: snap.ts };
+}
 
 export async function atomicEditAndVerify(cwd, { edits = [], verify = '', rollbackOnFail = true, verifyTimeoutMs = 45000 }) {
   if (!Array.isArray(edits) || edits.length === 0) {
@@ -86,6 +109,16 @@ export async function atomicEditAndVerify(cwd, { edits = [], verify = '', rollba
       };
     }
   }
+
+  // Save persistent undo checkpoint before returning success
+  try {
+    fs.mkdirSync(CHECKPOINT_DIR, { recursive: true });
+    const files = [];
+    for (const [full, snap] of backups.entries()) {
+      files.push({ full, rel: path.relative(cwd, full), existed: snap.existed, content: snap.content });
+    }
+    fs.writeFileSync(LAST_CHECKPOINT, JSON.stringify({ ts: new Date().toISOString(), cwd, files }, null, 2));
+  } catch {}
 
   return {
     ok: true,

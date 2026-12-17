@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { denoiseOutput, detectPromptInjection } from '../src/denoiser.mjs';
-import { runBlend, atomicEditAndVerify, closeAllMcpClients, listExternalMcpTools } from '../src/blend-engine.mjs';
+import { runBlend, atomicEditAndVerify, undoLastEdit, closeAllMcpClients, listExternalMcpTools, findExternalTool } from '../src/blend-engine.mjs';
 import { callExternalMcp } from '../src/mcp-bridge.mjs';
 import { startDashboard } from '../src/dashboard.mjs';
 
@@ -275,7 +275,7 @@ test('MCP stdio server responds to initialize, tools/list, and tools/call (blend
 
   assert.equal(responses.length, 3);
   assert.equal(responses[0].result.serverInfo.name, 'toolblend');
-  assert.equal(responses[1].result.tools.length, 5);
+  assert.equal(responses[1].result.tools.length, 7);
   assert.ok(responses[2].result.content[0].text.includes('denoiseOutput'));
 });
 
@@ -501,5 +501,46 @@ test('live web dashboard serves UI and JSON telemetry API', async () => {
     assert.ok(Array.isArray(stats.servers));
   } finally {
     server.close();
+  }
+});
+
+test('symbol extractor slices exact function body and serves 0ms mtime cache on repeat', async () => {
+  const r1 = await runBlend({ cwd: ROOT, ops: [{ id: 's1', type: 'symbol', file: 'src/denoiser.mjs', name: 'estimateTokens' }] });
+  const r2 = await runBlend({ cwd: ROOT, ops: [{ id: 's2', type: 'symbol', file: 'src/denoiser.mjs', name: 'estimateTokens' }] });
+  assert.equal(r1.ok, true);
+  assert.ok(r1.text.includes('export function estimateTokens'));
+  assert.ok(r2.text.includes('[cached 0ms]'));
+});
+
+test('undoLastEdit restores modified files from checkpoint without git', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'toolblend-undo-'));
+  const f = path.join(tmp, 'hello.txt');
+  fs.writeFileSync(f, 'before\n');
+  const ed = await atomicEditAndVerify(tmp, { edits: [{ path: 'hello.txt', hunks: [{ target: 'before', replacement: 'after' }] }] });
+  assert.equal(ed.ok, true);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'after\n');
+  const u = undoLastEdit();
+  assert.equal(u.ok, true);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'before\n');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('findExternalTool discovers matching tool schema on demand', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'toolblend-find-'));
+  const mock = path.join(tmp, 'm.mjs');
+  fs.writeFileSync(mock, `
+import readline from 'node:readline';
+readline.createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'mock', version: '1' } } }) + '\\n');
+  else if (m.method === 'tools/list') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'quantum_screenshot_xyz', description: 'Capture browser screenshot', inputSchema: { type: 'object', properties: { fullPage: { type: 'boolean' } } } }] } }) + '\\n');
+});
+`);
+  try {
+    const found = await findExternalTool({ cwd: ROOT, query: 'quantum_screenshot_xyz', extraServers: { 'mock-pw': { command: process.execPath, args: [mock] } } });
+    assert.ok(found.some(x => x.tool === 'quantum_screenshot_xyz' && x.inputSchema.properties.fullPage));
+  } finally {
+    closeAllMcpClients();
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

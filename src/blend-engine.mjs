@@ -4,9 +4,9 @@ import path from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { denoiseOutput, detectPromptInjection, estimateTokens } from './denoiser.mjs';
-import { searchFiles, findReferences, outlineFile, readRange, runGit } from './search.mjs';
-import { atomicEditAndVerify } from './editor.mjs';
-import { callExternalMcp, listExternalMcpTools, closeAllMcpClients } from './mcp-bridge.mjs';
+import { searchFiles, findReferences, outlineFile, readRange, readSymbol, runGit } from './search.mjs';
+import { atomicEditAndVerify, undoLastEdit } from './editor.mjs';
+import { callExternalMcp, listExternalMcpTools, findExternalTool, closeAllMcpClients } from './mcp-bridge.mjs';
 
 const execAsync = promisify(exec);
 const STATS_DIR = path.join(os.homedir(), '.toolblend');
@@ -61,6 +61,10 @@ async function runOneOp(cwd, op, idx, extraServers = {}) {
       case 'read': {
         const r = readRange(cwd, { file: op.file || op.path, startLine: op.startLine || 1, endLine: op.endLine || 120 });
         return { id, type: 'read', ok: true, ms: Date.now() - t0, data: r };
+      }
+      case 'symbol': {
+        const sym = readSymbol(cwd, { file: op.file || op.path, name: op.name || op.symbol });
+        return { id, type: 'symbol', ok: true, ms: Date.now() - t0, data: sym };
       }
       case 'git': {
         const g = await runGit(cwd, op.args || op.command || 'status --short');
@@ -205,6 +209,10 @@ export async function runBlend({ cwd = process.cwd(), ops = [], maxChars = 7500,
     } else if (r.type === 'read') {
       rawCharsEst += r.data.body.length;
       sections.push(`## [${r.id}] read ${r.data.file}:${r.data.startLine}-${r.data.endLine}/${r.data.totalLines}\n${r.data.body}`);
+    } else if (r.type === 'symbol') {
+      rawCharsEst += r.data.totalLines * 42;
+      const cacheTag = r.data.cacheHit ? ' [cached 0ms]' : '';
+      sections.push(`## [${r.id}] symbol ${r.data.file}::${r.data.name} (L${r.data.startLine}-${r.data.endLine}/${r.data.totalLines})${cacheTag}\n${r.data.body}`);
     } else if (r.type === 'git' || r.type === 'exec' || r.type === 'mcp') {
       rawCharsEst += r.rawChars || String(r.data || '').length;
       const label = r.type === 'mcp' ? `mcp:${r.server}.${r.tool}` : r.type;
@@ -254,4 +262,4 @@ export async function runBlend({ cwd = process.cwd(), ops = [], maxChars = 7500,
   };
 }
 
-export { atomicEditAndVerify, listExternalMcpTools, closeAllMcpClients };
+export { atomicEditAndVerify, undoLastEdit, listExternalMcpTools, findExternalTool, closeAllMcpClients };

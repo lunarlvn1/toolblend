@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency MCP (Model Context Protocol) JSON-RPC 2.0 stdio server for toolblend
 import readline from 'node:readline';
-import { runBlend, atomicEditAndVerify, loadStats, listExternalMcpTools, closeAllMcpClients } from './blend-engine.mjs';
+import { runBlend, atomicEditAndVerify, undoLastEdit, loadStats, listExternalMcpTools, findExternalTool, closeAllMcpClients } from './blend-engine.mjs';
 import { denoiseOutput } from './denoiser.mjs';
 
 const SERVER_INFO = { name: 'toolblend', version: '1.0.0' };
@@ -24,10 +24,11 @@ const TOOLS = [
             properties: {
               id: { type: 'string' },
               dependsOn: { type: 'array', items: { type: 'string' }, description: 'Optional op IDs that must complete before this op runs (DAG wave execution).' },
-              type: { type: 'string', enum: ['search', 'references', 'outline', 'read', 'git', 'exec', 'mcp'] },
+              type: { type: 'string', enum: ['search', 'references', 'outline', 'read', 'symbol', 'git', 'exec', 'mcp'] },
               pattern: { type: 'string', description: 'For search: text or regex pattern.' },
               regex: { type: 'boolean' },
-              symbol: { type: 'string', description: 'For references: symbol name to locate definitions and callers.' },
+              symbol: { type: 'string', description: 'For references/symbol: symbol name to locate or extract.' },
+              name: { type: 'string', description: 'For symbol: exact function/class name to extract body.' },
               file: { type: 'string', description: 'For outline/read: relative file path.' },
               pathFilter: { type: 'string', description: 'Optional subdirectory/file filter for search/references.' },
               startLine: { type: 'integer' },
@@ -104,6 +105,24 @@ const TOOLS = [
     }
   },
   {
+    name: 'find_tool',
+    description: 'Search across all wrapped/configured external MCP servers (stdio + HTTP/SSE) by natural language query and return only the matching tool schemas on demand (eliminates upfront 45k-token MCP schema tax).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cwd: { type: 'string' },
+        query: { type: 'string', description: 'What capability you need (e.g. "screenshot", "create github issue", "sql query").' },
+        maxResults: { type: 'integer' }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'undo_last_edit',
+    description: 'Instantly revert all files modified by the last blend_edit call using its local checkpoint snapshot (works even without git commits).',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'blend_stats',
     description: 'Show cumulative token savings, turns saved, and blended operations statistics.',
     inputSchema: { type: 'object', properties: {} }
@@ -150,6 +169,11 @@ async function handleRequest(req) {
       } else if (name === 'list_mcp_servers') {
         const list = await listExternalMcpTools({ cwd: args.cwd || process.cwd(), server: args.server });
         text = JSON.stringify(list, null, 2);
+      } else if (name === 'find_tool') {
+        const found = await findExternalTool({ cwd: args.cwd || process.cwd(), query: args.query, maxResults: args.maxResults || 5 });
+        text = JSON.stringify(found, null, 2);
+      } else if (name === 'undo_last_edit') {
+        text = JSON.stringify(undoLastEdit(), null, 2);
       } else if (name === 'blend_stats') {
         text = JSON.stringify(loadStats(), null, 2);
       } else {

@@ -129,6 +129,68 @@ export function outlineFile(cwd, relPath) {
   return { file: path.relative(cwd, full), totalLines: lines.length, symbols };
 }
 
+const symbolCache = new Map(); // key -> { mtimeMs, result }
+
+export function readSymbol(cwd, { file, name }) {
+  const full = path.resolve(cwd, file);
+  const st = fs.statSync(full);
+  const cacheKey = `${full}::${name}`;
+  const cached = symbolCache.get(cacheKey);
+  if (cached && cached.mtimeMs === st.mtimeMs) {
+    return { ...cached.result, cacheHit: true };
+  }
+
+  const lines = fs.readFileSync(full, 'utf8').split('\n');
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\export function readRange(cwd, { file, startLine = 1, endLine = 120 }) {');
+  const startRe = new RegExp(`(?:function\\*?\\s+${esc}\\b|class\\s+${esc}\\b|(?:const|let|var)\\s+${esc}\\s*=|def\\s+${esc}\\s*\\(|fn\\s+${esc}\\b|func\\s+(?:\\([^)]+\\)\\s+)?${esc}\\s*\\(|^\\s*(?:async\\s+)?${esc}\\s*\\([^)]*\\)\\s*\\{)`);
+
+  let startIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (startRe.test(lines[i])) { startIdx = i; break; }
+  }
+  if (startIdx === -1) {
+    throw new Error(`Symbol "${name}" not found in ${file}`);
+  }
+
+  const isPy = full.endsWith('.py');
+  let endIdx = startIdx;
+  if (isPy) {
+    const baseIndent = (lines[startIdx].match(/^\s*/) || [''])[0].length;
+    for (let i = startIdx + 1; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.trim()) { endIdx = i; continue; }
+      const ind = (l.match(/^\s*/) || [''])[0].length;
+      if (ind <= baseIndent) break;
+      endIdx = i;
+    }
+  } else {
+    let depth = 0;
+    let sawOpen = false;
+    for (let i = startIdx; i < Math.min(lines.length, startIdx + 250); i++) {
+      const l = lines[i];
+      for (const ch of l) {
+        if (ch === '{') { depth++; sawOpen = true; }
+        else if (ch === '}') { depth--; }
+      }
+      endIdx = i;
+      if (sawOpen && depth <= 0) break;
+    }
+  }
+
+  const body = lines.slice(startIdx, endIdx + 1).map((l, idx) => `${startIdx + idx + 1}: ${l}`).join('\n');
+  const result = {
+    file: path.relative(cwd, full),
+    name,
+    startLine: startIdx + 1,
+    endLine: endIdx + 1,
+    totalLines: lines.length,
+    body,
+    cacheHit: false
+  };
+  symbolCache.set(cacheKey, { mtimeMs: st.mtimeMs, result });
+  return result;
+}
+
 export function readRange(cwd, { file, startLine = 1, endLine = 120 }) {
   const full = path.resolve(cwd, file);
   const lines = fs.readFileSync(full, 'utf8').split('\n');

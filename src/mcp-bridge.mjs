@@ -18,6 +18,7 @@ function getConfigPaths(cwd) {
       ? path.join(home, 'Library', 'Application Support', 'Code', 'User')
       : path.join(home, '.config', 'Code', 'User');
   return [
+    path.join(home, '.toolblend', 'wrapped.json'),
     path.join(cwd || process.cwd(), '.mcp.json'),
     path.join(cwd || process.cwd(), '.vscode', 'mcp.json'),
     path.join(home, '.claude.json'),
@@ -297,6 +298,44 @@ export async function listExternalMcpTools({ cwd, server, extraServers = {} }) {
       matches: [...nameInjection.matches, ...injection.matches]
     };
   });
+}
+
+export async function findExternalTool({ cwd, query, extraServers = {}, maxResults = 5 }) {
+  const tokens = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const servers = discoverMcpServers(cwd, extraServers);
+  const scored = [];
+  for (const [serverName, def] of Object.entries(servers)) {
+    try {
+      let res;
+      if (def.transport === 'http') {
+        const client = getOrStartRemoteClient(serverName, def);
+        await client.ready;
+        res = await client.rpc('tools/list', {}, 12000);
+      } else {
+        const client = getOrStartClient(serverName, def);
+        await client.ready;
+        res = await client.rpc('tools/list', {}, 12000);
+      }
+      for (const t of (res && res.tools ? res.tools : [])) {
+        const hay = `${serverName} ${t.name} ${t.description || ''}`.toLowerCase();
+        let score = 0;
+        for (const tok of tokens) {
+          if (t.name.toLowerCase().includes(tok)) score += 3;
+          else if (hay.includes(tok)) score += 1;
+        }
+        if (score > 0 || tokens.length === 0) {
+          scored.push({
+            score,
+            server: serverName,
+            tool: t.name,
+            description: (t.description || '').slice(0, 180),
+            inputSchema: t.inputSchema || {}
+          });
+        }
+      }
+    } catch {}
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, maxResults);
 }
 
 export function closeAllMcpClients() {
