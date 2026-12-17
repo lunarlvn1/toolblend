@@ -1,6 +1,6 @@
 {
   "name": "toolblend",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Universal Parallel Tool-Fusion & Context-Denoising MCP Engine for AI Coding Agents (Claude Code, Cursor, Antigravity, Codex, Windsurf)",
   "type": "module",
   "license": "MIT",
@@ -15,6 +15,7 @@
     "test": "node --test test/*.test.mjs",
     "bench": "node ./bin/toolblend.mjs bench",
     "doctor": "node ./bin/toolblend.mjs doctor",
+    "ui": "node ./bin/toolblend.mjs ui",
     "mcp": "node ./src/mcp-server.mjs"
   },
   "keywords": [

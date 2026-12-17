@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { denoiseOutput, detectPromptInjection } from '../src/denoiser.mjs';
 import { runBlend, atomicEditAndVerify, closeAllMcpClients, listExternalMcpTools } from '../src/blend-engine.mjs';
 import { callExternalMcp } from '../src/mcp-bridge.mjs';
+import { startDashboard } from '../src/dashboard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -486,4 +487,19 @@ test('blend executes DAG dependsOn waves in order and breaks cyclic deps safely'
   const m2 = res.text.match(/## \[step2\] exec OK[^\n]*\n(\d+)/);
   assert.ok(m1 && m2, 'Both DAG waves should output timestamps');
   assert.ok(Number(m2[1]) >= Number(m1[1]), 'step2 must run after step1 finishes');
+});
+
+test('live web dashboard serves UI and JSON telemetry API', async () => {
+  const { server, url } = await startDashboard({ port: 0, cwd: ROOT });
+  try {
+    const html = await (await fetch(url + '/')).text();
+    assert.ok(html.includes('toolblend'));
+    assert.ok(html.includes('Tokens Saved'));
+    const stats = await (await fetch(url + '/api/stats')).json();
+    assert.equal(stats.ok, true);
+    assert.ok(typeof stats.savedTokens === 'number');
+    assert.ok(Array.isArray(stats.servers));
+  } finally {
+    server.close();
+  }
 });

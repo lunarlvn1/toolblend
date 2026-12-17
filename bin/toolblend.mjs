@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBlend, loadStats } from '../src/blend-engine.mjs';
 import { denoiseOutput, estimateTokens } from '../src/denoiser.mjs';
+import { startDashboard } from '../src/dashboard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -127,11 +128,14 @@ function showStats() {
   const s = loadStats();
   const saved = Math.max(0, s.rawTokens - s.finalTokens);
   const pct = s.rawTokens > 0 ? Math.round((saved / s.rawTokens) * 100) : 0;
-  console.log(`\n📊 toolblend Lifetime Stats`);
+  const usdSonnet = ((saved / 1_000_000) * 3.0).toFixed(3);
+  const usdOpus = ((saved / 1_000_000) * 15.0).toFixed(3);
+  console.log(`\n⚡ toolblend Lifetime Savings`);
   console.log(`   Blended calls : ${s.calls}`);
   console.log(`   Ops fused     : ${s.opsBlended}`);
   console.log(`   Turns saved   : ${s.turnsSaved}`);
   console.log(`   Tokens saved  : ${saved.toLocaleString()} (-${pct}%)`);
+  console.log(`   Est. $ saved  : ${usdSonnet} (Sonnet) · ${usdOpus} (Opus)`);
   console.log(`   Last updated  : ${s.updatedAt || 'never'}\n`);
 }
 
@@ -144,17 +148,23 @@ function doctor() {
 
 if (cmd === 'install') installAll();
 else if (cmd === 'uninstall') uninstallAll();
+else if (cmd === 'ui') {
+  const port = parseInt(process.argv[3] || '4317', 10) || 4317;
+  const { url } = await startDashboard({ port, cwd: process.cwd() });
+  console.log(`\n⚡ toolblend Live Dashboard running at ${url}\n   Press Ctrl+C to stop.\n`);
+}
 else if (cmd === 'bench') await runBench();
 else if (cmd === 'stats') showStats();
 else if (cmd === 'doctor') doctor();
 else {
-  console.log(`toolblend v1.2.0 — Universal Parallel Tool-Fusion & Context-Denoising MCP Engine
+  console.log(`toolblend v2.0.0 — Universal Parallel Tool-Fusion & Context-Denoising MCP Engine
 
 Usage:
+  toolblend ui [port]     Launch live Apple-glass Token & Fusion Web Dashboard (default :4317)
   toolblend install       Auto-configure MCP (Claude Code, Cursor, Windsurf, Antigravity, Gemini CLI, Codex, VS Code, Cline)
   toolblend uninstall     Cleanly remove toolblend from all detected agent configs
   toolblend bench [dir]   Run real token-reduction & parallel fusion benchmark
-  toolblend stats         Show cumulative tokens & LLM turns saved
+  toolblend stats         Show cumulative tokens, turns & est. $ saved
   toolblend doctor        Verify environment & MCP server health
 `);
 }

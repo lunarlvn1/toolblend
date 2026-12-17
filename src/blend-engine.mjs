@@ -12,10 +12,10 @@ const execAsync = promisify(exec);
 const STATS_DIR = path.join(os.homedir(), '.toolblend');
 const STATS_FILE = path.join(STATS_DIR, 'stats.json');
 
-export function recordStats({ opsCount, rawTokens, finalTokens, turnsSaved }) {
+export function recordStats({ opsCount, rawTokens, finalTokens, turnsSaved, trace }) {
   try {
     if (!fs.existsSync(STATS_DIR)) fs.mkdirSync(STATS_DIR, { recursive: true });
-    let s = { calls: 0, opsBlended: 0, turnsSaved: 0, rawTokens: 0, finalTokens: 0, updatedAt: '' };
+    let s = { calls: 0, opsBlended: 0, turnsSaved: 0, rawTokens: 0, finalTokens: 0, recentTraces: [], updatedAt: '' };
     if (fs.existsSync(STATS_FILE)) {
       s = Object.assign(s, JSON.parse(fs.readFileSync(STATS_FILE, 'utf8')));
     }
@@ -24,6 +24,11 @@ export function recordStats({ opsCount, rawTokens, finalTokens, turnsSaved }) {
     s.turnsSaved += Math.max(0, turnsSaved);
     s.rawTokens += rawTokens;
     s.finalTokens += finalTokens;
+    if (trace) {
+      if (!Array.isArray(s.recentTraces)) s.recentTraces = [];
+      s.recentTraces.unshift(trace);
+      if (s.recentTraces.length > 25) s.recentTraces.length = 25;
+    }
     s.updatedAt = new Date().toISOString();
     fs.writeFileSync(STATS_FILE, JSON.stringify(s, null, 2));
   } catch {}
@@ -219,7 +224,21 @@ export async function runBlend({ cwd = process.cwd(), ops = [], maxChars = 7500,
   const savedPct = rawTokens > 0 ? Math.max(0, Math.round(((rawTokens - finalTokens) / rawTokens) * 100)) : 0;
   const turnsSaved = Math.max(0, ops.length - 1);
 
-  recordStats({ opsCount: ops.length, rawTokens, finalTokens, turnsSaved });
+  recordStats({
+    opsCount: ops.length,
+    rawTokens,
+    finalTokens,
+    turnsSaved,
+    trace: {
+      ts: new Date().toISOString(),
+      opsCount: ops.length,
+      ops: ops.map(o => o.type === 'mcp' ? `mcp:${o.server}.${o.tool}` : o.type),
+      ms: totalMs,
+      rawTokens,
+      finalTokens,
+      savedPct
+    }
+  });
 
   const header = `[toolblend] ${ops.length} ops fused in ${totalMs}ms | deduped: ${dedupedHits} | tokens: ${rawTokens} -> ${finalTokens} (-${savedPct}%) | turns saved: ${turnsSaved}\n\n`;
   return {
