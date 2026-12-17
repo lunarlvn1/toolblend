@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/social-preview.png" alt="toolblend — Parallel Tool-Fusion & Context-Denoising MCP Engine" width="100%" />
+</p>
+
 # ⚡ toolblend
 
 [![CI](https://github.com/lunarlvn1/toolblend/actions/workflows/ci.yml/badge.svg)](https://github.com/lunarlvn1/toolblend/actions/workflows/ci.yml)
